@@ -10,6 +10,8 @@ local M = PermanentSpell
 M.PREFIX = "PERMSPELL_"
 M.Copies = {}     -- original status -> permanent copy
 M.Originals = {}  -- permanent copy -> original status
+M.SpellStatuses = {}  -- spell -> {status = true} for the Until Long Rest statuses it applies
+M.Unsafe = {}     -- permanent copy -> original, for copies that must not stay on characters
 
 -- Reads nested fields without erroring on missing properties.
 function M.get(object, ...)
@@ -96,20 +98,32 @@ local function collectInfinite(value, found, depth)
     end)
 end
 
+-- Returns every Until Long Rest status, and spell -> {status = true} for the spells that apply them.
 local function untilLongRestStatuses()
-    local found = {}
+    local found, bySpell = {}, {}
     local ok, names = pcall(Ext.Stats.GetStats, "SpellData")
     if ok and names then
         for _, name in ipairs(names) do
             local data = M.stat(name)
             if data and not M.hasFlag(M.get(data, "SpellFlags"), "IsConcentration") then
-                collectInfinite(M.get(data, "TooltipStatusApply"), found)
-                collectInfinite(M.get(data, "SpellProperties"), found)
-                collectInfinite(M.get(data, "SpellSuccess"), found)
+                local statuses = {}
+                collectInfinite(M.get(data, "TooltipStatusApply"), statuses)
+                collectInfinite(M.get(data, "SpellProperties"), statuses)
+                collectInfinite(M.get(data, "SpellSuccess"), statuses)
+                if next(statuses) then
+                    bySpell[name] = statuses
+                    for statusId in pairs(statuses) do found[statusId] = true end
+                end
             end
         end
     end
-    return found
+    return found, bySpell
+end
+
+-- True when this spell applies this status until long rest and the status has a permanent copy.
+function M.spellMakesPermanent(spell, statusId)
+    local statuses = type(spell) == "string" and M.SpellStatuses[spell]
+    return statuses ~= nil and statuses ~= false and statuses[statusId] == true and M.Copies[statusId] ~= nil
 end
 
 local function createCopy(statusId, sync)
@@ -136,14 +150,23 @@ local function createCopy(statusId, sync)
     end
     -- Copies made after stats finished loading have to be sent to the client.
     if created and sync then pcall(function() copy:Sync() end) end
-    M.Copies[statusId] = name
     M.Originals[name] = statusId
+    -- Only plain stat buffs are made permanent. Shape changes (Disguise Self, Gaseous Form),
+    -- invisibility, downed and similar states break cutscenes such as night camp scenes when they
+    -- outlive a long rest. Their copies still exist so saves that carry one load and can clean it up.
+    if M.get(data, "StatusType") == "BOOST" then
+        M.Copies[statusId] = name
+    else
+        M.Unsafe[name] = statusId
+    end
 end
 
 -- Builds (or re-finds) the permanent copies. Safe to call more than once.
 function M.CreateCopies(sync)
-    M.Copies, M.Originals = {}, {}
-    for statusId in pairs(untilLongRestStatuses()) do createCopy(statusId, sync) end
+    M.Copies, M.Originals, M.Unsafe = {}, {}, {}
+    local statuses, bySpell = untilLongRestStatuses()
+    M.SpellStatuses = bySpell
+    for statusId in pairs(statuses) do createCopy(statusId, sync) end
     M.Ready = true
     Ext.Utils.Print(("[PermanentSpell] %d permanent spell statuses ready"):format(
         (function() local n = 0 for _ in pairs(M.Copies) do n = n + 1 end return n end)()))
