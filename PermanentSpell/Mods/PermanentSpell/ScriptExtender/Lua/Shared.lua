@@ -12,6 +12,7 @@ M.Copies = {}     -- original status -> permanent copy
 M.Originals = {}  -- permanent copy -> original status
 M.SpellStatuses = {}  -- spell -> {status = true} for the Until Long Rest statuses it applies
 M.Unsafe = {}     -- permanent copy -> original, for copies that must not stay on characters
+M.ConsumedBy = {} -- downed status -> {permanent copy = true} for copies that status should use up
 
 -- Reads nested fields without erroring on missing properties.
 function M.get(object, ...)
@@ -126,6 +127,47 @@ function M.spellMakesPermanent(spell, statusId)
     return statuses ~= nil and statuses ~= false and statuses[statusId] == true and M.Copies[statusId] ~= nil
 end
 
+-- True when these functors (raw string or parsed table) contain RemoveStatus(statusId).
+local function removesStatus(value, statusId, depth)
+    depth = depth or 0
+    if value == nil or depth > 8 then return false end
+    if type(value) == "string" then
+        for args in value:gmatch("RemoveStatus%(([^%)]*)%)") do
+            for part in args:gmatch("[^,]+") do
+                if part:match("^%s*'?(.-)'?%s*$") == statusId then return true end
+            end
+        end
+        return false
+    end
+    if type(value) ~= "table" and type(value) ~= "userdata" then return false end
+    if M.get(value, "StatusId") == statusId then
+        local kind = M.get(value, "TypeId")
+        if kind == nil or kind == "RemoveStatus" then return true end
+    end
+    local ok, found = pcall(function()
+        for _, child in pairs(value) do
+            if removesStatus(child, statusId, depth + 1) then return true end
+        end
+        return false
+    end)
+    return ok and found == true
+end
+
+-- Some statuses are used up when they trigger. Death Ward grants DownedStatus(DEATH_WARD_DOWNED), and
+-- DEATH_WARD_DOWNED removes DEATH_WARD by name when it lands. The permanent copy inherits the boost
+-- but not the removal, so record the downed status here and the server removes the copy instead.
+local function recordConsumers(data, statusId, copyName)
+    local boosts = M.get(data, "Boosts")
+    if type(boosts) ~= "string" then return end
+    for downedId in boosts:gmatch("DownedStatus%(%s*'?([%w_]+)") do
+        local downed = M.stat(downedId)
+        if downed and removesStatus(M.get(downed, "OnApplyFunctors"), statusId) then
+            M.ConsumedBy[downedId] = M.ConsumedBy[downedId] or {}
+            M.ConsumedBy[downedId][copyName] = true
+        end
+    end
+end
+
 local function createCopy(statusId, sync)
     if M.isPermanentCopy(statusId) then return end
     local data = M.stat(statusId)
@@ -156,6 +198,7 @@ local function createCopy(statusId, sync)
     -- outlive a long rest. Their copies still exist so saves that carry one load and can clean it up.
     if M.get(data, "StatusType") == "BOOST" then
         M.Copies[statusId] = name
+        recordConsumers(data, statusId, name)
     else
         M.Unsafe[name] = statusId
     end
@@ -163,7 +206,7 @@ end
 
 -- Builds (or re-finds) the permanent copies. Safe to call more than once.
 function M.CreateCopies(sync)
-    M.Copies, M.Originals, M.Unsafe = {}, {}, {}
+    M.Copies, M.Originals, M.Unsafe, M.ConsumedBy = {}, {}, {}, {}
     local statuses, bySpell = untilLongRestStatuses()
     M.SpellStatuses = bySpell
     for statusId in pairs(statuses) do createCopy(statusId, sync) end
