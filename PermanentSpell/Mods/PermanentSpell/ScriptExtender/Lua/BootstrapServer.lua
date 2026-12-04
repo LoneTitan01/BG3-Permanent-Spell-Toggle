@@ -8,6 +8,8 @@
 -- Anyone carrying a permanent copy gets the End Permanent Spells cantrip, which removes only those
 -- copies. The toggle only decides what happens at cast time: switching it on or off never changes
 -- spells that are already active.
+-- Statuses that are used up when they trigger (Death Ward) still are: when the downed status that
+-- removes the original lands, the permanent copy is removed too (see ConsumedBy in Shared.lua).
 
 Ext.Require("Shared.lua")
 
@@ -268,6 +270,18 @@ local function removePermanentSpells(target)
     refreshCantripSoon(target)
 end
 
+-- A status like DEATH_WARD_DOWNED just landed: remove the permanent copies it uses up, the same way
+-- its own OnApplyFunctors remove the original. Runs immediately, even mid-dialogue, so the
+-- protection is spent exactly once just like the normal spell.
+local function consumePermanentCopies(target, statusId)
+    local copies = S.ConsumedBy[statusId]
+    if not copies then return false end
+    for copy in pairs(copies) do
+        if Osi.HasActiveStatus(target, copy) == 1 then Osi.RemoveStatus(target, copy) end
+    end
+    return true
+end
+
 -- Saves from the old restore-after-rest version listed spells cast with the toggle on.
 -- Make those permanent once, then forget the list.
 local function migrateOldRecords()
@@ -335,6 +349,7 @@ Ext.Osiris.RegisterListener("StatusApplied", 4, "after", function(object, status
     if not target then return end
     if statusId == MARKER then return end
     S.EnsureCopies()
+    if consumePermanentCopies(target, statusId) then return end
     if S.Originals[statusId] then
         refreshCantripSoon(target)
         return

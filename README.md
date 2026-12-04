@@ -4,11 +4,11 @@ A Baldur's Gate 3 mod that gives every party member a toggleable **Permanent Spe
 
 ## Features
 
-- **Permanent Spell toggle:** added automatically to every playable character. While it's on, Until Long Rest spells you cast (Mage Armor, Aid, Longstrider and so on) don't end on a long rest.
+- **Permanent Spell toggle:** added automatically to every playable character. While it's on, Until Long Rest spells you cast (Mage Armor, Aid, Longstrider, Death Ward and so on) don't end on a long rest.
 - **End Permanent Spells cantrip:** given to any character carrying a permanent spell from this mod. Casting it removes those spells from yourself. Permanent effects from the base game or other mods are not touched. The cantrip costs nothing and disappears once you have no permanent spells left.
 - **Only affects new casts:** the toggle decides what happens when you cast. Turning it on doesn't make spells you already cast permanent, and turning it off doesn't end permanent spells you already have. Use the cantrip to remove those.
 
-Only non-concentration spells that last Until Long Rest and give plain stat buffs (Mage Armor, Aid, Longstrider, Darkvision and so on) are affected. Shape-changing and similar spells (Disguise Self, Infiltration Expertise, Wind Walk, invisibility effects) stay Until Long Rest, because keeping them through a long rest can crash night camp scenes. Spells from other mods are supported if they follow the same pattern.
+Only non-concentration spells that last Until Long Rest and give plain stat buffs (Mage Armor, Aid, Longstrider, Darkvision and so on) are affected. Spells that are used up when they trigger still are: a permanent Death Ward still saves you from dropping to 0 HP only once, then ends like the normal spell. Shape-changing and similar spells (Disguise Self, Infiltration Expertise, Wind Walk, invisibility effects) stay Until Long Rest, because keeping them through a long rest can crash night camp scenes. Spells from other mods are supported if they follow the same pattern.
 
 ## Requirements
 
